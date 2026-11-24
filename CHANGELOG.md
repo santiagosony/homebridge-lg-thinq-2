@@ -1,6 +1,6 @@
 # Change Log
 
-## v2.0.20-beta.1
+## v2.0.20
 
 ### Homebridge UI
 
