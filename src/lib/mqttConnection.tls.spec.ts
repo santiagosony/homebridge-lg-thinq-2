@@ -131,7 +131,7 @@ describe('MQTT connection to LG', () => {
     server = undefined;
   });
 
-  test('uses MQTT 3.1.1 over TLS on port 8883, with the client certificate and a 5 minute keepalive', () => {
+  test('uses MQTT 3.1.1 over TLS on port 8883, with the client certificate and a 1 minute keepalive', () => {
     expect(mqttClientOptions(connectData())).toEqual(expect.objectContaining({
       protocol: 'mqtts',
       host: 'localhost',
@@ -145,7 +145,7 @@ describe('MQTT connection to LG', () => {
       keepalive: MQTT_KEEPALIVE_SECONDS,
     }));
     expect(MQTT_PORT).toBe(8883);
-    expect(MQTT_KEEPALIVE_SECONDS).toBe(300);
+    expect(MQTT_KEEPALIVE_SECONDS).toBe(60);
     // Above 0, or mqtt never emits the `offline` event the plugin reconnects on.
     expect(mqttClientOptions(connectData()).reconnectPeriod).toBeGreaterThan(0);
   });
@@ -172,7 +172,7 @@ describe('MQTT connection to LG', () => {
     const connectPacket = server.packets.find(packet => packet.cmd === 'connect');
     expect(connectPacket).toEqual(expect.objectContaining({
       clientId: 'test-client-id',
-      keepalive: 300,
+      keepalive: 60,
       protocolVersion: 4,
     }));
     expect(server.clientCertificates).toEqual(['Test MQTT client']);

@@ -4,14 +4,21 @@ import type { MqttPreparedConnection } from './mqttCertificate.js';
 
 export const MQTT_OFFLINE_RECONNECT_DELAY_MS = 60000;
 export const MQTT_PORT = 8883;
-export const MQTT_KEEPALIVE_SECONDS = 300;
+/**
+ * Seconds between MQTT keepalive pings. mqtt (and Paho) use 60 by default, and AWS
+ * IoT accepts 30 to 1200. A connection that died without closing is found within
+ * 1.5 times this value, and the pings keep connections that are idle for hours
+ * (a washer that is off) open through routers and carrier NAT that drop idle ones.
+ * aws-iot-device-sdk used 300, which could take up to 7.5 minutes.
+ */
+export const MQTT_KEEPALIVE_SECONDS = 60;
 
 /**
  * Options for `mqtt.connect` to LG's MQTT server (AWS IoT).
  *
  * These are the settings the plugin used through aws-iot-device-sdk, which wrapped
  * the same mqtt library: MQTT 3.1.1 over TLS on port 8883, signed in with the client
- * certificate from LG, and a keepalive of 5 minutes. The server certificate is
+ * certificate from LG; the keepalive is shorter (see MQTT_KEEPALIVE_SECONDS). The server certificate is
  * checked against the root certificate (mqtt sets the server name for TLS).
  * reconnectPeriod must stay above 0: mqtt only emits `offline` when it would
  * reconnect, and `wireMqttDeviceEvents` reconnects on `offline`.

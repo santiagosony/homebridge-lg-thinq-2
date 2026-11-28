@@ -308,6 +308,8 @@ Releases are automated with GitHub Actions:
 
 The [publish workflow](.github/workflows/publish.yml) then lints, builds, and tests the plugin, publishes it to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers) and provenance (no npm tokens are stored), and creates the `vX.Y.Z` tag and a GitHub release with the notes from the changelog. Pushes that do not change the version only run the checks.
 
+Most changes are released directly as a new version. Changes that are hard to test fully before release, such as replacing a core dependency or changing the sign-in, are first released as a beta (`X.Y.Z-beta.N`, npm tag `next`), which users install on purpose; the stable version follows once the beta works.
+
 ## Contributing and support
 
 - **Bugs and device requests:** open an [issue](https://github.com/santiagosony/homebridge-lg-thinq-2/issues/new/choose).

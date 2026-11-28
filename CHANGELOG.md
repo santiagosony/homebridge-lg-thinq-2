@@ -1,5 +1,15 @@
 # Change Log
 
+## v2.0.21
+
+### Real-time updates (MQTT)
+
+* The MQTT connection now checks that it is alive every minute instead of every 5 minutes (60 seconds is the default of the `mqtt` library and of most MQTT clients). A connection that died without closing, for example after a router restart, is now noticed and reopened within about 90 seconds instead of up to 7.5 minutes, and connections stay open through routers and providers that close idle connections.
+
+### Documentation
+
+* The README explains when a version is released as a beta first.
+
 ## v2.0.20
 
 ### Homebridge UI
