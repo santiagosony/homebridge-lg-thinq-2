@@ -1,10 +1,10 @@
 import crypto from 'crypto';
 import { DateTime } from 'luxon';
-import qs from 'qs';
 import { URL } from 'url';
 import { AuthenticationError, ManualProcessNeededErrorCode, TokenError } from '../errors/index.js';
 import * as constants from './constants.js';
 import { Gateway } from './Gateway.js';
+import { formEncode } from './formEncode.js';
 import { BROWSER_USER_AGENT, requestClient } from './request.js';
 import { Session } from './Session.js';
 import { Logger } from 'homebridge';
@@ -138,7 +138,7 @@ export class Auth {
       'user_auth2': encrypted_password,
       'log_param': 'login request / user_id : ' + username + ' / third_party : null / svc_list : SVC202,SVC710 / 3rd_service : ',
     };
-    const preLogin = await requestClient.post(this.gateway.login_base_url + 'preLogin', qs.stringify(preLoginData), { headers })
+    const preLogin = await requestClient.post(this.gateway.login_base_url + 'preLogin', formEncode(preLoginData), { headers })
       .then(res => res.data)
       .catch(err => {
         throw authError('LG pre-login failed', err);
@@ -156,7 +156,7 @@ export class Auth {
 
     // try login with username and hashed password
     const loginUrl = this.gateway.emp_base_url + 'emp/v2.0/account/session/' + encodeURIComponent(username);
-    const account = await requestClient.post(loginUrl, qs.stringify(data), { headers }).then(res => res.data.account).catch(err => {
+    const account = await requestClient.post(loginUrl, formEncode(data), { headers }).then(res => res.data.account).catch(err => {
       const code = authErrorCode(err);
       const message = authErrorMessage(err, 'LG account login failed.');
 
@@ -181,7 +181,7 @@ export class Auth {
       state: '12345',
       username: account.userID,
     };
-    const empUrl = new URL('https://emp-oauth.lgecloud.com/emp/oauth2/authorize/empsession?' + qs.stringify(empData));
+    const empUrl = new URL('https://emp-oauth.lgecloud.com/emp/oauth2/authorize/empsession?' + formEncode(empData));
     const signature = await this.requestEmpSignature(`${empUrl.pathname}${empUrl.search}\n${timestamp}`);
     const empHeaders = {
       'lgemp-x-app-key': constants.OAUTH_CLIENT_KEY,
@@ -216,11 +216,11 @@ export class Auth {
       redirect_uri: empData.redirect_uri,
     };
 
-    const requestUrl = '/oauth/1.0/oauth2/token?' + qs.stringify(tokenData);
+    const requestUrl = '/oauth/1.0/oauth2/token?' + formEncode(tokenData);
 
     const res = await requestClient.post(
       redirect_uri.searchParams.get('oauth2_backend_url') + 'oauth/1.0/oauth2/token',
-      qs.stringify(tokenData),
+      formEncode(tokenData),
       {
         headers: {
           'x-lge-app-os': 'ADR',
@@ -318,7 +318,7 @@ export class Auth {
 
     if (newTerms.length) {
       const updateAccountTermUrl = 'emp/v2.0/account/user/terms';
-      await requestClient.post(this.gateway.emp_base_url + updateAccountTermUrl, qs.stringify({ terms: newTerms.join(',') }), {
+      await requestClient.post(this.gateway.emp_base_url + updateAccountTermUrl, formEncode({ terms: newTerms.join(',') }), {
         headers,
       });
     }
@@ -399,7 +399,7 @@ export class Auth {
 
     const timestamp = DateTime.utc().toRFC2822();
 
-    const requestUrl = '/oauth/1.0/oauth2/token' + qs.stringify(data, { addQueryPrefix: true });
+    const requestUrl = '/oauth/1.0/oauth2/token' + formEncode(data, { addQueryPrefix: true });
     const signature = this.signature(`${requestUrl}\n${timestamp}`, constants.OAUTH_SECRET_KEY);
 
     const headers = {
@@ -410,7 +410,7 @@ export class Auth {
       'Accept': 'application/json',
       'Content-Type': 'application/x-www-form-urlencoded',
     };
-    const resp = await requestClient.post(tokenUrl, qs.stringify(data), { headers }).then(resp => resp.data);
+    const resp = await requestClient.post(tokenUrl, formEncode(data), { headers }).then(resp => resp.data);
 
     session.newTokenFromExpiresIn(resp.access_token, parseInt(resp.expires_in, 10));
 
@@ -468,7 +468,7 @@ export class Auth {
       show_select_country: 'N',
     };
 
-    return this.gateway.login_base_url + 'login/signIn' + qs.stringify(params, { addQueryPrefix: true });
+    return this.gateway.login_base_url + 'login/signIn' + formEncode(params, { addQueryPrefix: true });
   }
 
   /**
@@ -490,7 +490,7 @@ export class Auth {
    * @returns The base64 HMAC signature for the `lgemp-x-signature` header.
    */
   public async requestEmpSignature(message: string): Promise<string> {
-    const signatureUrl = this.gateway.login_base_url + 'signature?' + qs.stringify({
+    const signatureUrl = this.gateway.login_base_url + 'signature?' + formEncode({
       kind: 'oauth2',
       timestamp: message,
       key_name: 'OAUTH_SECRETKEY',

@@ -101,7 +101,7 @@ The device cache is stored in a new folder, so the first start can take a little
 1. Open the Homebridge UI and go to **Plugins**.
 2. Open the settings of **Homebridge LG ThinQ 2**.
 3. Select the **country** and **language** of your LG account.
-4. Sign in with your LG account to get a refresh token.
+4. Sign in with your LG account to get a refresh token. The plugin keeps only the token, never your password.
 5. Click **Save** in the Homebridge UI.
 6. Restart Homebridge, or the plugin's child bridge.
 7. Open the plugin settings again to review the discovered devices and their options.
@@ -180,7 +180,7 @@ Device ids are shown in the Homebridge log when the plugin discovers devices.
 | `auth_mode` | Yes | `account` | `token` to sign in with a refresh token, or `account` to sign in with username and password. |
 | `refresh_token` | With `token` | | Refresh token from the LG login (Homebridge UI or `thinq` command). |
 | `username` | With `account` | | LG ThinQ account username. |
-| `password` | With `account` | | LG ThinQ account password. |
+| `password` | With `account` | | LG ThinQ account password. It is stored in plain text in `config.json`, so prefer a refresh token. The plugin does not use it when there is a `refresh_token`. |
 | `country` | Yes | `US` | Country of the LG account, as an ISO 3166-1 alpha-2 code, for example `US` or `ES`. |
 | `language` | Yes | `en-US` | Language of the LG account, for example `en-US` or `es-ES`. |
 | `devices` | No | all devices | Devices to add, with their options. Empty or missing adds all supported devices. |
@@ -265,7 +265,8 @@ Options:
   -h, --help                   display help for command
 
 Commands:
-  login <username> <password>  Obtain refresh_token from LG account
+  login [username] [password]  Obtain refresh_token from LG account. Asks for
+                               the password without showing it.
   auth                         Obtain refresh_token from account logged by
                                Google Account, Apple ID
   help [command]               display help for command
@@ -275,6 +276,12 @@ For example, for an account in Spain:
 
 ```sh
 thinq -c ES -l es-ES auth
+```
+
+With an LG account email and password, leave the password out and type it when asked; it is not shown. A password typed on the command line stays in your shell history.
+
+```sh
+thinq -c ES -l es-ES login user@example.com
 ```
 
 ## Development

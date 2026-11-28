@@ -1,5 +1,14 @@
 # Change Log
 
+## v2.0.22-beta.0
+
+### Sign-in and credentials
+
+* The settings no longer save your LG password. The plugin signs in with the refresh token and never used the saved password; it was only kept to fill in the sign-in form, in plain text in `config.json`. The "Remember" option now keeps only the username, and signing in again removes a password saved by an earlier version.
+* If the config still has a saved password, the settings show a notice with a **Remove saved password** button, and the Homebridge log shows a warning at startup. Configs with `"auth_mode": "account"` and no refresh token still sign in with the username and password, as before.
+* `thinq login` asks for the password and does not show it as you type. The username can be left out too, and is then asked. A password given on the command line still works, with a warning, because it stays in the shell history.
+* The sign-in requests are built by the plugin instead of the `qs` package, with exactly the same encoding (LG checks signatures made over some of them); a test compares both. The plugin now installs 77 packages instead of 84.
+
 ## v2.0.21
 
 ### Real-time updates (MQTT)

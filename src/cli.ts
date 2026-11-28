@@ -4,21 +4,13 @@ import { Command } from 'commander';
 import { API } from './lib/API.js';
 import { Auth } from './lib/Auth.js';
 import { URL } from 'url';
-import * as readline from 'readline';
 import type { Logger } from 'homebridge';
 import { describeError } from './lib/errorFormat.js';
+import { ask, askHidden } from './cliPrompt.js';
 
 const makeLogger = (): Logger => (console as unknown as Logger);
 
-const input = (question: string) => new Promise<string>((resolve) => {
-  const rl = readline.createInterface(process.stdin, process.stdout);
-  rl.question(question, (answer) => {
-    rl.close();
-    resolve(answer);
-  });
-});
-
-const program = new Command();
+const program = new Command('thinq');
 
 const options = {
   country: 'US',
@@ -33,10 +25,21 @@ program
 
 program
   .command('login')
-  .description('Obtain refresh_token from LG account')
-  .argument('<username>', 'LG username')
-  .argument('<password>', 'LG password')
-  .action(async (username, password) => {
+  .description('Obtain refresh_token from LG account. Asks for the password without showing it.')
+  .argument('[username]', 'LG username (asked if left out)')
+  .argument('[password]', 'LG password. Better left out: a password on the command line stays in your shell history.')
+  .action(async (usernameArgument?: string, passwordArgument?: string) => {
+    const username = usernameArgument || (await ask('LG username: ')).trim();
+    if (passwordArgument) {
+      console.warn('Warning: a password on the command line can stay in your shell history. '
+        + 'Leave it out next time and type it when asked.');
+    }
+    const password = passwordArgument || await askHidden('LG password: ');
+    if (!username || !password) {
+      console.error('A username and password are needed.');
+      process.exit(1);
+      return;
+    }
 
     console.info('Start login: username =', username, ', country =', options.country, ', language =', options.language);
     const logger = makeLogger();
@@ -75,7 +78,7 @@ program
 
     console.info('Log in here:', loginUrl.href);
 
-    const callbackUrl = await input('Then paste the URL where the browser is redirected: ');
+    const callbackUrl = await ask('Then paste the URL where the browser is redirected: ');
 
     const url = new URL(callbackUrl);
     const refresh_token = url.searchParams.get('refresh_token');

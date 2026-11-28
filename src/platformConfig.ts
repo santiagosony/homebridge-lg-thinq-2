@@ -15,6 +15,15 @@ export function hasRequiredThinQConfig(config: PlatformConfig): boolean {
   return Boolean(config.country && config.language && (hasCredentials || config.refresh_token));
 }
 
+/**
+ * True when the config has a password that the plugin does not use: with a refresh
+ * token, the plugin signs in with the token only. The password is in plain text in
+ * config.json, which users often share or back up.
+ */
+export function hasUnusedPassword(config: PlatformConfig): boolean {
+  return Boolean(config.refresh_token) && typeof config.password === 'string' && config.password !== '';
+}
+
 export function isThinQ1Enabled(config: PlatformConfig): boolean {
   return config.thinq1 === true;
 }

@@ -6,6 +6,7 @@ import {
   configuredDeviceName,
   configuredDevices,
   hasRequiredThinQConfig,
+  hasUnusedPassword,
   isDeviceEnabled,
   isThinQ1Enabled,
   refreshIntervalMs,
@@ -91,5 +92,13 @@ describe('platform config helpers', () => {
     expect(applyConfiguredDeviceOverrides(config({ devices: [{ id: 'a', name: 'Configured Name' }] }), device))
       .toBe(device);
     expect(device.data.alias).toBe('Configured Name');
+  });
+
+  test('finds a saved password that the refresh token makes unused', () => {
+    expect(hasUnusedPassword(config({ refresh_token: 'token', password: 'made-up-password' }))).toBe(true);
+    expect(hasUnusedPassword(config({ refresh_token: 'token', password: '' }))).toBe(false);
+    expect(hasUnusedPassword(config({ refresh_token: 'token' }))).toBe(false);
+    // Without a token, the plugin signs in with the username and password.
+    expect(hasUnusedPassword(config({ username: 'user', password: 'made-up-password' }))).toBe(false);
   });
 });

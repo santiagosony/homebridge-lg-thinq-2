@@ -20,6 +20,7 @@ import {
   applyConfiguredDeviceOverrides,
   configuredDevices,
   hasRequiredThinQConfig,
+  hasUnusedPassword,
   isThinQ1Enabled,
   refreshIntervalMs,
 } from './platformConfig.js';
@@ -87,6 +88,12 @@ export class LGThinQHomebridgePlatform implements DynamicPlatformPlugin {
     if (!hasRequiredThinQConfig(config)) {
       this.log.error('Missing required config parameter.');
       return;
+    }
+
+    if (hasUnusedPassword(config)) {
+      this.log.warn('Your LG password is saved in the Homebridge config, in plain text, but the plugin signs in '
+        + 'with the refresh token and does not use it. Remove it in the plugin settings ("Remove saved password"), '
+        + 'or delete "password" from the config.');
     }
 
     const didFinishLaunching = () => {

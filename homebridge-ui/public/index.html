@@ -268,7 +268,7 @@
                             <div class="form-check">
                                 <input class="form-check-input" type="checkbox" value="1" id="rememberUsername">
                                 <label class="form-check-label" for="rememberUsername">
-                                    Remember username & password (optional)
+                                    Remember username (the password is never saved)
                                 </label>
                             </div>
                         </div>
@@ -313,6 +313,13 @@
     <label class="form-label" for="settingsCountryLanguage">Country and language of your LG account</label>
     <select class="form-select w-100" id="settingsCountryLanguage"></select>
     <div class="form-text">Must match the country of your LG account, as in the LG ThinQ app. If you change it, you may need to sign in again.</div>
+</div>
+
+<div class="alert alert-warning" id="savedPasswordNotice" style="display: none">
+    Your LG password is saved in the Homebridge config, in plain text. The plugin signs in with the refresh token and does not use it.
+    <div class="mt-2">
+        <button class="btn btn-sm btn-warning" id="removePasswordButton" type="button">Remove saved password</button>
+    </div>
 </div>
 
 <div class="alert alert-info" id="saveNotice" style="display: none">
@@ -628,7 +635,14 @@
     return next;
   }
 
+  let lastRenderOptions = {};
+
+  function hasSavedPassword(configuration) {
+    return typeof configuration.password === 'string' && configuration.password !== '';
+  }
+
   async function renderConfigForm(configuration, options = {}) {
+    lastRenderOptions = options;
     let config = configWithoutRegionFields(await homebridge.getPluginConfigSchema());
 
     if (options.hideDevices) {
@@ -644,6 +658,12 @@
     // watch for change events
     showSelectedCountryLanguage(configuration);
     showElement(byId('accountRegion'));
+    if (hasSavedPassword(configuration) && configuration.refresh_token) {
+      showElement(byId('savedPasswordNotice'));
+    }
+    else {
+      hideElement(byId('savedPasswordNotice'));
+    }
     homebridge.fixScrollHeight();
 
     configForm.onChange((change) => {
@@ -711,11 +731,12 @@
     }
 
     byId('usernameInput').value = configuration.username || '';
-    byId('passwordInput').value = configuration.password || '';
-    byId('rememberUsername').checked = Boolean(configuration.username && configuration.password);
+    byId('passwordInput').value = '';
+    byId('rememberUsername').checked = Boolean(configuration.username);
 
     hideElement(byId('configForm'));
     hideElement(byId('accountRegion'));
+    hideElement(byId('savedPasswordNotice'));
     hideElement(byId('loginForm'));
 
     try {
@@ -790,6 +811,19 @@
     byId('country_language').addEventListener('change', onCountryLanguageChange);
     byId('settingsCountryLanguage').addEventListener('change', onCountryLanguageChange);
 
+    byId('removePasswordButton').addEventListener('click', async () => {
+      delete configuration.password;
+      try {
+        await homebridge.updatePluginConfig([configuration]);
+        // Render the form again, so it no longer holds the password either.
+        await renderConfigForm(configuration, lastRenderOptions);
+        showSaveNotice();
+      }
+      catch (error) {
+        homebridge.toast.error(requestErrorMessage(error, 'Unable to remove the saved password.'), 'Error');
+      }
+    });
+
     byId('useTokenButton').addEventListener('click', async (e) => {
       e.preventDefault();
       const refreshToken = byId('refreshTokenInput').value.trim();
@@ -832,13 +866,15 @@
             resetLoginButton(btn);
           }
           else {
+            // The plugin signs in with the refresh token, so the password is never
+            // saved (it would be in plain text in config.json). This also removes a
+            // password saved by an earlier version.
+            delete configuration.password;
             if (byId('rememberUsername').checked) {
               configuration.username = username;
-              configuration.password = password;
             }
             else {
-              configuration.username = '';
-              configuration.password = '';
+              delete configuration.username;
             }
 
             await applyRefreshToken(configuration, data.token);
