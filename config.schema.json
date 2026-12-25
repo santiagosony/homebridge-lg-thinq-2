@@ -253,6 +253,12 @@
                       "enum": [
                         6
                       ]
+                    },
+                    {
+                      "title": "Energy Saver (ThinQ1)",
+                      "enum": [
+                        8
+                      ]
                     }
                   ]
                 }

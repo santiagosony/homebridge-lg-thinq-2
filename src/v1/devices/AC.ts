@@ -5,7 +5,23 @@ import { Device } from '../../lib/Device.js';
 import { RangeValue } from '../../lib/DeviceModel.js';
 import { normalizeBoolean, normalizeNumber } from '../helper.js';
 
+function thinQ1CommandSucceeded(response: unknown): boolean {
+  if (!response || typeof response !== 'object') {
+    return false;
+  }
+
+  const result = response as { returnCd?: unknown, returnCode?: unknown };
+  return result.returnCd === '0000' || result.returnCode === '0000';
+}
+
 export default class AC extends AirConditioner {
+  private controlQueue: Promise<void> = Promise.resolve();
+
+  private enqueueControl<T>(command: () => Promise<T>): Promise<T> {
+    const queuedCommand = this.controlQueue.then(command, command);
+    this.controlQueue = queuedCommand.then(() => undefined, () => undefined);
+    return queuedCommand;
+  }
 
   protected createHeaterCoolerService() {
     const {
@@ -61,16 +77,25 @@ export default class AC extends AirConditioner {
     }
   }
 
-  async setActive(value: CharacteristicValue) {
-    this.requireDeviceOnline();
+  async setActive(value: CharacteristicValue): Promise<void> {
     const device: Device = this.accessory.context.device;
     const vNum = normalizeNumber(value);
     const isOn = (vNum !== null) ? (vNum === 1) : normalizeBoolean(value);
     const op = isOn ? ACOperation.RIGHT_ON : ACOperation.OFF;
     const opValue = device.deviceModel.enumValue('Operation', op);
 
-    await this.platform.ThinQ?.thinq1DeviceControl(device, 'Operation', opValue);
-    return;
+    await this.enqueueControl(async () => {
+      this.requireDeviceOnline();
+      const response = await this.platform.ThinQ?.thinq1DeviceControl(device, 'Operation', opValue);
+      if (!thinQ1CommandSucceeded(response)) {
+        this.logger.warn(`[${device.name}] ThinQ1 AC power command was not acknowledged.`, response);
+        return;
+      }
+
+      device.data.snapshot['airState.operation'] = isOn ? 1 : 0;
+      this.updateAccessoryActiveCharacteristic();
+      this.updateAccessoryStateCharacteristics();
+    });
   }
 
   async setTargetTemperature(value: CharacteristicValue) {
@@ -132,13 +157,19 @@ export default class AC extends AirConditioner {
   }
 
   async setOpMode(deviceId: string, opMode: number) {
-    this.requireDeviceOnline();
-    const device: Device = this.accessory.context.device;
-    const result = await this.platform.ThinQ?.thinq1DeviceControl(device, 'OpMode', opMode);
-    device.data.snapshot['airState.opMode'] = opMode;
+    return this.enqueueControl(async () => {
+      this.requireDeviceOnline();
+      const device: Device = this.accessory.context.device;
+      const response = await this.platform.ThinQ?.thinq1DeviceControl(device, 'OpMode', opMode);
+      if (!thinQ1CommandSucceeded(response)) {
+        this.logger.warn(`[${device.name}] ThinQ1 AC operation-mode command was not acknowledged.`, response);
+        return false;
+      }
 
-    this.updateAccessoryCharacteristic(device);
-    return result !== null;
+      device.data.snapshot['airState.opMode'] = opMode;
+      this.updateAccessoryCharacteristic(device);
+      return true;
+    });
   }
 
   async setLight(value: CharacteristicValue) {

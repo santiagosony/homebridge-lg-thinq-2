@@ -8,7 +8,12 @@ import { randomUUID } from 'crypto';
 import AirPurifierState from './transforms/AirPurifierState.js';
 import HoodState from './transforms/HoodState.js';
 
-export function thinq1SnapshotForDeviceType(deviceType: string, deviceModel: DeviceModel, decodedMonitor: any) {
+export function thinq1SnapshotForDeviceType(
+  deviceType: string,
+  deviceModel: DeviceModel,
+  decodedMonitor: any,
+  previousSnapshot?: Record<string, any> | null,
+) {
   switch (deviceType) {
   case 'DRYER':
   case 'WASHER':
@@ -16,7 +21,7 @@ export function thinq1SnapshotForDeviceType(deviceType: string, deviceModel: Dev
   case 'AIR_PURIFIER':
     return AirPurifierState(deviceModel, decodedMonitor);
   case 'AC':
-    return AirState(deviceModel, decodedMonitor);
+    return AirState(deviceModel, decodedMonitor, previousSnapshot);
   case 'REFRIGERATOR':
     return RefState(deviceModel, decodedMonitor);
   case 'HOOD':
@@ -44,8 +49,9 @@ export default class Helper {
    * transform device from thinq1 to thinq2 compatible (with snapshot data)
    */
   public static transform(device: Device, monitorData: any) {
+    const previousSnapshot = device.snapshot;
     const decodedMonitor = device.deviceModel.decodeMonitor(monitorData || {});
-    const snapshot = thinq1SnapshotForDeviceType(device.type, device.deviceModel, decodedMonitor);
+    const snapshot = thinq1SnapshotForDeviceType(device.type, device.deviceModel, decodedMonitor, previousSnapshot);
     if (!snapshot) {
       return device;
     }

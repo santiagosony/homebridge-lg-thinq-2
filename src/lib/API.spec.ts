@@ -9,6 +9,7 @@ import { Session } from './Session.js';
 import { requestClient } from './request.js';
 import { GATEWAY_URL } from './constants.js';
 import { MonitorError, NotConnectedError } from '../errors/index.js';
+import { pollThinQ1MonitorResult } from './thinq1Monitor.js';
 
 // Made-up LG servers. No test talks to the real ones (see test/blockNetwork.ts).
 const GATEWAY_DATA = {
@@ -367,6 +368,78 @@ describe('API', () => {
       expect(result?.toString()).toBe('state');
     });
 
+    test('returns monitor data from an array work list', async () => {
+      fakeLg(() => ({
+        data: { lgedmRoot: { returnCd: '0000', workList: [{
+          deviceId: 'dev-old', workId: 'work-1', returnCode: '0000', returnData: Buffer.from('test').toString('base64'),
+        }] } },
+      }));
+
+      await expect(api.getMonitorResult('dev-old', 'work-1')).resolves.toEqual(Buffer.from('test'));
+    });
+
+    test('renews the session when an array work item reports an expired work id', async () => {
+      let polls = 0;
+      const requests = fakeLg(() => ({
+        data: { lgedmRoot: { returnCd: '0000', workList: [
+          ++polls === 1
+            ? { returnCode: '0106' }
+            : { returnCode: '0000', returnData: Buffer.from('new-state').toString('base64') },
+        ] } },
+      }));
+      const sendMonitorCommand = jest.spyOn(api, 'sendMonitorCommand')
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({ workId: 'new-work-id' });
+      const workIds = { 'dev-old': 'old-work-id' };
+
+      const result = await pollThinQ1MonitorResult({
+        api,
+        workIds,
+        device: { id: 'dev-old' },
+        createWorkId: () => 'generated-id',
+      });
+
+      expect(result).toEqual(Buffer.from('new-state'));
+      expect(sendMonitorCommand).toHaveBeenNthCalledWith(1, 'dev-old', 'Stop', 'old-work-id');
+      expect(sendMonitorCommand).toHaveBeenNthCalledWith(2, 'dev-old', 'Start', 'generated-id');
+      expect(workIds['dev-old']).toBe('new-work-id');
+      expect(requests.map(request => request.data)).toEqual([
+        { lgedmRoot: { workList: [{ deviceId: 'dev-old', workId: 'old-work-id' }] } },
+        { lgedmRoot: { workList: [{ deviceId: 'dev-old', workId: 'new-work-id' }] } },
+      ]);
+    });
+
+    test.each([
+      { description: 'empty array', response: { workList: [] } },
+      { description: 'missing work list', response: {} },
+      { description: 'null work list', response: { workList: null } },
+      { description: 'missing return data', response: { workList: [{ returnCode: '0000' }] } },
+      { description: 'empty return data', response: { workList: [{ returnCode: '0000', returnData: '' }] } },
+      { description: 'invalid return data', response: { workList: [{ returnCode: '0000', returnData: 42 }] } },
+    ])('returns null for $description', async ({ response }) => {
+      fakeLg(() => ({ data: { lgedmRoot: { returnCd: '0000', ...response } } }));
+
+      await expect(api.getMonitorResult('dev-old', 'work-1')).resolves.toBeNull();
+    });
+
+    test('returns null when the response has no ThinQ1 root', async () => {
+      fakeLg(() => ({ data: {} }));
+
+      await expect(api.getMonitorResult('dev-old', 'work-1')).resolves.toBeNull();
+    });
+
+    test.each([null, undefined])('returns null when the ThinQ1 response is %p', async response => {
+      jest.spyOn(api, 'postRequest').mockResolvedValueOnce(response);
+
+      await expect(api.getMonitorResult('dev-old', 'work-1')).resolves.toBeNull();
+    });
+
+    test('reports failed array work items as monitor errors', async () => {
+      fakeLg(() => ({ data: { lgedmRoot: { returnCd: '0000', workList: [{ returnCode: '0106' }] } } }));
+
+      await expect(api.getMonitorResult('dev-old', 'work-1')).rejects.toThrow(MonitorError);
+    });
+
     test('returns nothing while the monitor data is not ready', async () => {
       fakeLg(() => ({ data: { lgedmRoot: { returnCd: '0000', workList: { returnCode: '0000' } } } }));
       await expect(api.getMonitorResult('dev-old', 'work-1')).resolves.toBeNull();
@@ -376,7 +449,7 @@ describe('API', () => {
     });
 
     test('reports a failed monitor result', async () => {
-      fakeLg(() => ({ data: { lgedmRoot: { returnCd: '0000', workList: { returnCode: '0100' } } } }));
+      fakeLg(() => ({ data: { lgedmRoot: { returnCd: '0000', workList: { returnCode: '0106' } } } }));
 
       await expect(api.getMonitorResult('dev-old', 'work-1')).rejects.toThrow(MonitorError);
     });

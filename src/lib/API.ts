@@ -353,20 +353,26 @@ export class API {
 
     return await this.thinq1PostRequest('rti/rtiResult', { workList: [{ deviceId: device_id, workId: work_id }] })
       .then(data => {
-        if (!('workList' in data) || !('returnCode' in data.workList)) {
+        const workList = data?.workList;
+        const workItem = Array.isArray(workList) ? workList[0] : workList;
+        if (!workItem || typeof workItem !== 'object' || !('returnCode' in workItem)) {
+          this.logger.debug('ThinQ1 monitor result has no work item with a return code.', device_id);
           return null;
         }
 
-        const workList = data.workList;
-        if (workList.returnCode !== '0000') {
+        if (workItem.returnCode !== '0000') {
           throw new MonitorError(data);
         }
 
-        if (!('returnData' in workList)) {
+        if (workItem.returnData === undefined || workItem.returnData === null || workItem.returnData === '') {
+          return null;
+        }
+        if (typeof workItem.returnData !== 'string') {
+          this.logger.warn('ThinQ1 monitor result has invalid return data.', device_id);
           return null;
         }
 
-        return Buffer.from(workList.returnData, 'base64');
+        return Buffer.from(workItem.returnData, 'base64');
       });
   }
 
@@ -434,6 +440,6 @@ export class API {
   async thinq1PostRequest(endpoint: string, data: any) {
     return await this.postRequest(this._gateway?.thinq1_url + endpoint, {
       lgedmRoot: data,
-    }).then(data => data.lgedmRoot);
+    }).then(data => data?.lgedmRoot ?? {});
   }
 }

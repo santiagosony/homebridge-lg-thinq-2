@@ -7,6 +7,7 @@ import { normalizeBoolean, normalizeNumber } from '../utils/normalize.js';
 import { cToF, fToC } from '../utils/temperature.js';
 import { hasSnapshotKey, snapshotBoolean, snapshotNumber } from './helpers.js';
 import { describeError } from '../lib/errorFormat.js';
+import { PlatformType } from '../lib/constants.js';
 
 export enum ACModelType {
   AWHP = 'AWHP',
@@ -41,6 +42,8 @@ const HOMEKIT_FAN_SPEED_MAX = LG_FAN_SPEEDS.length;
 // Automatic (or unrecognised) fan speed has no step of its own; report the top of
 // the range, matching the behaviour this plugin has always had.
 const HOMEKIT_FAN_SPEED_DEFAULT = HOMEKIT_FAN_SPEED_MAX;
+const THINQ1_ENERGY_SAVE_MODE = 8;
+const THINQ1_ENERGY_SAVE_OPTION = '@AC_MAIN_OPERATION_MODE_ENERGY_SAVER_W';
 
 enum OpMode {
   AUTO = 6,
@@ -96,6 +99,7 @@ export type AirConditionerTargetHeaterCoolerStateValues = {
 
 export type AirConditionerCurrentHeaterCoolerStateValues = {
   INACTIVE: number;
+  IDLE: number;
   HEATING: number;
   COOLING: number;
 };
@@ -393,10 +397,17 @@ export function heaterCoolerCharacteristicUpdateFromState(
   state: Pick<AirConditionerState, 'isPowerOn' | 'opMode' | 'currentTemperature' | 'targetTemperature'>,
   currentState: AirConditionerCurrentHeaterCoolerStateValues,
   targetState: AirConditionerTargetHeaterCoolerStateValues,
+  isThinQ1EnergySaveMode = false,
 ): AirConditionerHeaterCoolerCharacteristicUpdate | null {
   if (!state.isPowerOn) {
     return {
       currentState: currentState.INACTIVE,
+    };
+  }
+
+  if (isThinQ1EnergySaveMode && state.opMode === THINQ1_ENERGY_SAVE_MODE) {
+    return {
+      currentState: currentState.IDLE,
     };
   }
 
@@ -675,9 +686,9 @@ export function coolModeFeatureCommandFromState(
 }
 
 export function temperatureKeepAliveCommandForDevice(
-  device: Pick<Device, 'id' | 'online'>,
+  device: Pick<Device, 'id' | 'online' | 'platform'>,
 ): AirConditionerKeepAliveCommand | null {
-  if (!isDeviceOnlineForHomeKit(device)) {
+  if (device.platform === PlatformType.ThinQ1 || !isDeviceOnlineForHomeKit(device)) {
     return null;
   }
 
@@ -967,7 +978,8 @@ export default class AirConditioner extends BaseDevice {
     } = this.platform;
 
     this.serviceEnergySaveMode = accessory.getService('Energy save');
-    if (this.energySaveModeModels.includes(device.model) && this.config.ac_energy_save as boolean) {
+    if ((this.energySaveModeModels.includes(device.model) || this.hasThinQ1EnergySaveMode(device))
+      && this.config.ac_energy_save as boolean) {
       this.serviceEnergySaveMode = this.serviceEnergySaveMode || accessory.addService(Switch, 'Energy save', 'Energy save');
       this.serviceEnergySaveMode.addOptionalCharacteristic(Characteristic.ConfiguredName);
       this.serviceEnergySaveMode.setCharacteristic(Characteristic.ConfiguredName, device.name + ' Energy save');
@@ -977,6 +989,11 @@ export default class AirConditioner extends BaseDevice {
       accessory.removeService(this.serviceEnergySaveMode);
       this.serviceEnergySaveMode = undefined;
     }
+  }
+
+  private hasThinQ1EnergySaveMode(device: Device): boolean {
+    return device.platform === PlatformType.ThinQ1
+      && device.deviceModel?.data.Value?.OpMode?.option?.[String(THINQ1_ENERGY_SAVE_MODE)] === THINQ1_ENERGY_SAVE_OPTION;
   }
 
   private setupAirCleanService(device: Device, accessory: PlatformAccessory<AccessoryContext>) {
@@ -1070,6 +1087,7 @@ export default class AirConditioner extends BaseDevice {
           this.Status,
           Characteristic.CurrentHeaterCoolerState,
           Characteristic.TargetHeaterCoolerState,
+          this.hasThinQ1EnergySaveMode(this.accessory.context.device),
         );
         return update?.currentState ?? Characteristic.CurrentHeaterCoolerState.INACTIVE;
       }));
@@ -1189,6 +1207,31 @@ export default class AirConditioner extends BaseDevice {
    * @param value - A boolean indicating whether to enable or disable energy-saving mode.
    */
   async setEnergySaveActive(value: CharacteristicValue) {
+    this.requireDeviceOnline();
+    const device: Device = this.accessory.context.device;
+    if (this.hasThinQ1EnergySaveMode(device)) {
+      try {
+        if (value && !this.Status.isPowerOn) {
+          await this.setActive(true);
+          if (!this.Status.isPowerOn) {
+            return;
+          }
+        }
+
+        const opMode = value ? THINQ1_ENERGY_SAVE_MODE : OpMode.COOL;
+        const modeSucceeded = await this.setOpMode(device.id, opMode);
+        if (!modeSucceeded) {
+          return;
+        }
+        device.data.snapshot['airState.opMode'] = opMode;
+        this.updateAccessoryStateCharacteristics();
+        this.updateAccessoryenergySaveModeModelsCharacteristic();
+      } catch (error) {
+        this.logger.error('Error setting energy save mode:', describeError(error));
+      }
+      return;
+    }
+
     await this.setCoolModeFeatureActive(
       value,
       'Energy save',
@@ -1365,6 +1408,7 @@ export default class AirConditioner extends BaseDevice {
       this.Status,
       this.platform.Characteristic.CurrentHeaterCoolerState,
       this.platform.Characteristic.TargetHeaterCoolerState,
+      this.hasThinQ1EnergySaveMode(this.accessory.context.device),
     );
     if (!update) {
       return;
@@ -1581,13 +1625,15 @@ export default class AirConditioner extends BaseDevice {
   }
   public updateAccessoryenergySaveModeModelsCharacteristic() {
     const device = this.accessory.context.device;
-    const value = modelFeatureToggleValue(
-      device.snapshot,
-      'airState.powerSave.basic',
-      device.model,
-      this.energySaveModeModels,
-      this.config.ac_energy_save,
-    );
+    const value = this.hasThinQ1EnergySaveMode(device)
+      ? this.Status.isPowerOn && this.Status.opMode === THINQ1_ENERGY_SAVE_MODE
+      : modelFeatureToggleValue(
+        device.snapshot,
+        'airState.powerSave.basic',
+        device.model,
+        this.energySaveModeModels,
+        this.config.ac_energy_save,
+      );
     if (value !== undefined) {
       this.serviceEnergySaveMode?.updateCharacteristic(this.platform.Characteristic.On, value);
     }
@@ -1860,7 +1906,9 @@ export default class AirConditioner extends BaseDevice {
     serviceButton.setCharacteristic(Characteristic.ConfiguredName, name);
     serviceButton.getCharacteristic(this.platform.Characteristic.On)
       .onGet(this.onlineGet(() => {
-        return this.Status.opMode === opMode;
+        const status = this.Status;
+        const isThinQ1EnergySave = opMode === THINQ1_ENERGY_SAVE_MODE && this.hasThinQ1EnergySaveMode(device);
+        return status.opMode === opMode && (!isThinQ1EnergySave || status.isPowerOn);
       }))
       .onSet((value: CharacteristicValue) => {
         this.runInBackground(this.handleButtonOpmode(value, opMode), 'Mode button command');
@@ -1886,7 +1934,12 @@ export default class AirConditioner extends BaseDevice {
   async handleButtonOpmode(value: CharacteristicValue, opMode: number) {
     this.requireDeviceOnline();
     if (value as boolean) {
-      if (this.Status.opMode !== opMode) {
+      const status = this.Status;
+      const device = this.accessory.context.device;
+      const isInactiveThinQ1EnergySave = opMode === THINQ1_ENERGY_SAVE_MODE
+        && this.hasThinQ1EnergySaveMode(device)
+        && !status.isPowerOn;
+      if (status.opMode !== opMode || isInactiveThinQ1EnergySave) {
         await this.setOpMode(this.accessory.context.device.id, opMode);
         this.accessory.context.device.data.snapshot['airState.opMode'] = opMode;
       }
