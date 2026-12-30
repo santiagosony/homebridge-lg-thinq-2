@@ -25,6 +25,11 @@ export default class Washer extends WasherV2 {
     });
   }
 
+  // Active controls power on ThinQ1 devices, so it has to follow the power state rather than the cycle.
+  protected get isActive(): boolean {
+    return this.Status.isPowerOn;
+  }
+
   async setActive(value: CharacteristicValue) {
     this.requireDeviceOnline();
     const device: Device = this.accessory.context.device;

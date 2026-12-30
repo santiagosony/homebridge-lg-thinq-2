@@ -1,6 +1,6 @@
 import { AccessoryContext, BaseDevice } from '../baseDevice.js';
 import { LGThinQHomebridgePlatform } from '../platform.js';
-import { CharacteristicValue, Logger, PlatformAccessory, Service } from 'homebridge';
+import { CharacteristicValue, Logger, Perms, PlatformAccessory, Service } from 'homebridge';
 import { Device } from '../lib/Device.js';
 import { PlatformType } from '../lib/constants.js';
 import { type DeviceModel } from '../lib/DeviceModel.js';
@@ -14,15 +14,19 @@ import {
 export const NOT_RUNNING_STATUS = ['COOLDOWN', 'POWEROFF', 'POWERFAIL', 'INITIAL', 'PAUSE', 'AUDIBLE_DIAGNOSIS', 'FIRMWARE',
   'COURSE_DOWNLOAD', 'ERROR', 'END'];
 
+const MAX_DURATION = 86400; // 1 day
+
 export type WasherDryerModelLookup = Pick<DeviceModel, 'lookupMonitorName'>;
 
 export type WasherDryerState = {
   isPowerOn: boolean;
   isRunning: boolean;
+  isCycleActive: boolean;
   isError: boolean;
   isRemoteStartEnable: boolean;
   isDoorLocked: boolean;
   remainDuration: number;
+  totalDuration: number;
   TCLCount: number;
 };
 
@@ -30,19 +34,26 @@ export function readWasherDryerState(data: any, deviceModel: WasherDryerModelLoo
   const state = snapshotString(data, 'state', 'POWEROFF');
   const isPowerOn = !['POWEROFF', 'POWERFAIL'].includes(state);
   const isRunning = isPowerOn && !NOT_RUNNING_STATUS.includes(state);
+  // A paused cycle is still in progress; a finished or unstarted one is not, even while the appliance is powered on.
+  const isCycleActive = isRunning || state === 'PAUSE';
   const doorLockState = deviceModel.lookupMonitorName('doorLock', '@CP_ON_EN_W');
   const remainTimeHour = snapshotNumber(data, 'remainTimeHour');
   const remainTimeMinute = snapshotNumber(data, 'remainTimeMinute');
+  const remainDuration = isRunning ? remainTimeHour * 3600 + remainTimeMinute * 60 : 0;
+  const initialDuration = snapshotNumber(data, 'initialTimeHour') * 3600 + snapshotNumber(data, 'initialTimeMinute') * 60;
 
   return {
     isPowerOn,
     isRunning,
+    isCycleActive,
     isError: state === 'ERROR',
     isRemoteStartEnable: snapshotString(data, 'remoteStart') === deviceModel.lookupMonitorName('remoteStart', '@CP_ON_EN_W'),
     isDoorLocked: doorLockState === null
       ? snapshotString(data, 'doorLock') === 'DOORLOCK_ON'
       : snapshotString(data, 'doorLock') === doorLockState,
-    remainDuration: isRunning ? remainTimeHour * 3600 + remainTimeMinute * 60 : 0,
+    remainDuration,
+    // LG can extend a cycle past its initial estimate, so never report less than the time left.
+    totalDuration: isCycleActive ? Math.min(Math.max(initialDuration, remainDuration), MAX_DURATION) : 0,
     TCLCount: Math.min(snapshotNumber(data, 'TCLCount'), 30),
   };
 }
@@ -85,7 +96,7 @@ export default class WasherDryer extends BaseDevice {
     }
 
     this.serviceWasherDryer.getCharacteristic(Characteristic.Active)
-      .onGet(this.onlineGet(() => this.Status.isPowerOn ? Characteristic.Active.ACTIVE : Characteristic.Active.INACTIVE))
+      .onGet(this.onlineGet(() => this.isActive ? Characteristic.Active.ACTIVE : Characteristic.Active.INACTIVE))
       .onSet(this.setActive.bind(this))
       .updateValue(Characteristic.Active.INACTIVE);
     this.serviceWasherDryer.setCharacteristic(Characteristic.Name, device.name);
@@ -96,7 +107,14 @@ export default class WasherDryer extends BaseDevice {
     this.serviceWasherDryer.getCharacteristic(Characteristic.RemainingDuration)
       .onGet(this.onlineGet(() => this.Status.remainDuration))
       .setProps({
-        maxValue: 86400, // 1 day
+        maxValue: MAX_DURATION,
+      });
+    // Apple Home shows "Waiting..." instead of the countdown when Set Duration is missing.
+    this.serviceWasherDryer.getCharacteristic(Characteristic.SetDuration)
+      .onGet(this.onlineGet(() => this.Status.totalDuration))
+      .setProps({
+        maxValue: MAX_DURATION,
+        perms: [Perms.NOTIFY, Perms.PAIRED_READ], // LG does not support changing the cycle length
       });
     this.serviceWasherDryer.getCharacteristic(Characteristic.StatusFault)
       .onGet(this.onlineGet(() => {
@@ -173,6 +191,10 @@ export default class WasherDryer extends BaseDevice {
     return readWasherDryerState(this.accessory.context.device.snapshot?.washerDryer, this.accessory.context.device.deviceModel);
   }
 
+  protected get isActive(): boolean {
+    return this.Status.isCycleActive;
+  }
+
   public get config() {
     return Object.assign({}, {
       washer_trigger: false,
@@ -194,9 +216,10 @@ export default class WasherDryer extends BaseDevice {
     const {
       Characteristic,
     } = this.platform;
-    updateCharacteristicIfChanged(this.serviceWasherDryer, Characteristic.Active, this.Status.isPowerOn ? 1 : 0);
+    updateCharacteristicIfChanged(this.serviceWasherDryer, Characteristic.Active, this.isActive ? 1 : 0);
     updateCharacteristicIfChanged(this.serviceWasherDryer, Characteristic.InUse, this.Status.isRunning ? 1 : 0);
     updateCharacteristicIfChanged(this.serviceWasherDryer, Characteristic.RemainingDuration, this.Status.remainDuration);
+    updateCharacteristicIfChanged(this.serviceWasherDryer, Characteristic.SetDuration, this.Status.totalDuration);
 
     updateCharacteristicIfChanged(this.serviceWasherDryer, Characteristic.StatusFault,
       this.Status.isError ? Characteristic.StatusFault.GENERAL_FAULT : Characteristic.StatusFault.NO_FAULT);
@@ -273,6 +296,10 @@ export class WasherDryerStatus {
     return this.state.isRunning;
   }
 
+  public get isCycleActive() {
+    return this.state.isCycleActive;
+  }
+
   public get isError() {
     return this.state.isError;
   }
@@ -287,6 +314,10 @@ export class WasherDryerStatus {
 
   public get remainDuration() {
     return this.state.remainDuration;
+  }
+
+  public get totalDuration() {
+    return this.state.totalDuration;
   }
 
   public get TCLCount() {

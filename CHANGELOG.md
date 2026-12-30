@@ -1,5 +1,16 @@
 # Change Log
 
+## Unreleased
+
+### Real-time updates (MQTT)
+
+* Fixed devices losing part of their state between two polls. LG's real-time updates only contain the values that changed, and they replaced everything else known about the device. For example, a running washer or dryer showed as off for part of every minute, and its door lock kept switching between locked and unlocked. (From [nVuln/homebridge-lg-thinq#398](https://github.com/nVuln/homebridge-lg-thinq/pull/398) by Felipe Costa.)
+
+### Washer and dryer
+
+* Fixed the Apple Home app showing "Waiting..." instead of the remaining time while a washer or dryer is running. The plugin now also reports the full length of the cycle, which the Home app needs to show the countdown.
+* Fixed ThinQ2 washers and dryers showing "Waiting..." while turned on with no cycle running, for example after a cycle finished. They now show as off. Paused cycles stay active, and ThinQ1 devices keep following the power state, because there the tile turns the device on and off.
+
 ## v2.0.22-beta.0
 
 ### Sign-in and credentials
